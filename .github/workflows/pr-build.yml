@@ -16,14 +16,14 @@ jobs:
     timeout-minutes: 120
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@v4
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 1
           submodules: recursive
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
@@ -46,18 +46,23 @@ jobs:
         run: |
           cargo xtask configure
           CFG_FILE="app/src/main/rust/wekit-native/.cargo/config.toml"
-          sed -i             -e 's|BINDGEN_EXTRA_CLANG_ARGS_\([A-Za-z0-9_-]*\) = "--sysroot=\([^"]*\)"|BINDGEN_EXTRA_CLANG_ARGS_ = "--sysroot= -D__ANDROID_API__=28"|'             -e 's|BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android = "\("[^"]*\)"|BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android = " --target=aarch64-linux-android28"|'             -e 's|BINDGEN_EXTRA_CLANG_ARGS_armv7-linux-androideabi = "\("[^"]*\)"|BINDGEN_EXTRA_CLANG_ARGS_armv7-linux-androideabi = " --target=armv7a-linux-androideabi28"|'             "$CFG_FILE"
+          sed -i \
+            -e 's|BINDGEN_EXTRA_CLANG_ARGS_\([A-Za-z0-9_-]*\) = "--sysroot=\([^"]*\)"|BINDGEN_EXTRA_CLANG_ARGS_\1 = "--sysroot=\2 -D__ANDROID_API__=28"|' \
+            -e 's|BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android = "\("[^"]*\)"|BINDGEN_EXTRA_CLANG_ARGS_aarch64_linux_android = "\1 --target=aarch64-linux-android28"|' \
+            -e 's|BINDGEN_EXTRA_CLANG_ARGS_armv7-linux-androideabi = "\("[^"]*\)"|BINDGEN_EXTRA_CLANG_ARGS_armv7-linux-androideabi = "\1 --target=armv7a-linux-androideabi28"|' \
+            "$CFG_FILE"
+          grep 'BINDGEN_EXTRA' "$CFG_FILE"
           cargo xtask build --native-only
 
       - name: Build Release (Unsigned)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./gradlew assembleRelease --no-daemon --warning-mode all
+        run: ./gradlew assembleRelease --warning-mode all
 
-      - name: Build Debug (Signed with debug key)
+      - name: Build Debug (Signed)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./gradlew assembleDebug --no-daemon --warning-mode all
+        run: ./gradlew assembleDebug --warning-mode all
 
       - name: Collect APKs
         run: |
@@ -66,13 +71,13 @@ jobs:
           ls -la dist/apk
 
       - name: Upload Release APKs
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@v4
         with:
           name: galgame-wechat-pr-apk
           path: dist/apk/*.apk
 
       - name: Create PR build Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@v2
         with:
           tag_name: pr-galgame-wechat-${{ github.run_number }}
           name: PR 构建 — Galgame-Wechat (#90, run ${{ github.run_number }})
@@ -81,8 +86,8 @@ jobs:
             提交：${{ github.sha }}
 
             由 fork Actions 为 PR #90（https://github.com/Johnny520/wcx/pull/90）构建：
-            - `app-standard-arm64-v8a-release.apk` / `app-standard-armeabi-v7a-release.apk`（release 未签名，需自行签名安装）
-            - `app-standard-*-debug.apk`（debug 签名，可直接安装测试）
+            - `app-*-release.apk`：release 未签名包（与上游 CI 的 PR 构建一致，需自行签名后安装）
+            - `app-*-debug.apk`：debug 签名包（可直接安装测试）
           files: |
             dist/apk/*.apk
         env:
